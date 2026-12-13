@@ -1,0 +1,6 @@
+/*
+  Content-Security-Policy: frame-ancestors 'self' https://pordzarkumyo2026.blogspot.com https://youropportunities2017.blogspot.com
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+/data/index.json
+  Cache-Control: no-cache
