@@ -1,0 +1,29 @@
+# YO Orbital Calendar — Access Edition 1.0 Alpha
+
+**Status:** isolated test branch. No payment processing, user registration, or external notification system. Do not merge or connect the existing production Worker until the access preview passes live tests.
+
+## Architecture
+
+- Existing calendar UI retained; root and JSON routes run through the Worker. The Worker is configured to execute before all assets, with old data and demo HTML excluded from assets. Calendar data comes exclusively from D1. Cache headers prohibit shared caching.
+- Access codes are stored as HMAC hashes with a Worker secret, not plaintext. A reference ID is available for renewal; admins can rotate a lost code without losing time. Generated codes are shown once. Public promo codes are intentionally visible to admins and each redemption generates an individual code.
+- First activation starts the purchased term. Renewals extend from the later of the existing expiry and current time. Session tokens are random and stored as hashes; Secure HttpOnly Strict cookies represent browser sessions. Default is 3 sessions, configurable 1–10; the subscriber can revoke individual sessions. Clearing cookies/browser data or losing the code may require admin assistance. A person can share their code; no device fingerprinting is used.
+- Admin uses separate secret-based login with expiring sessions, login and activation limits, origin checks, no user identity fields, no card/receipt uploads. Admin manually checks payment outside this system. Confirm any legal/accounting requirements separately.
+- Modes: locked/free/maintenance. A separate deployment name is configured. The current main branch and its existing deployment are untouched.
+
+## Preview deployment checklist
+
+1. Create a new D1 database called `yo-orbital-access-preview` in your Cloudflare account. Replace `REPLACE_WITH_D1_DATABASE_ID` in the branch's `wrangler.jsonc` with the actual preview database ID (not a production database).
+2. Apply both SQL migrations in order using the D1 migration command (`npx wrangler d1 migrations apply yo-orbital-access-preview --remote`) or the D1 console. Only the existing two public demo records are seeded. For a local test, run `node tests/access.test.mjs` (Node 24; uses SQLite D1 adapter, not Cloudflare runtime).
+3. Create a separate Worker on the preview branch, named `yo-orbital-calendar-access-preview`. Use `npx wrangler deploy`, or configure your Git integration to this branch/new Worker only. Deployments must use the Worker configuration, not plain static hosting.
+4. Set **both** Worker secrets in Cloudflare: `ADMIN_PASSWORD` (strong unique passphrase, at least 16 characters) and `CODE_SECRET` (random 32+ characters, recommended 64 hex characters). Never commit them or share them in chat. Do not rotate `CODE_SECRET` without a migration plan; it would invalidate code lookups. Set secrets through the dashboard or `npx wrangler secret put ADMIN_PASSWORD` / `npx wrangler secret put CODE_SECRET`. The app fails closed until DB and secrets are available.
+5. Open the preview URL + `/admin.html`, sign in, create a free trial code, and test activation on `/access.html`. Verify direct unauthenticated `/data/index.json` returns 403 and protected data responds only in an active browser. Ensure the real site uses HTTPS and no cache/proxy bypasses the Worker. Test all three modes, promo limit, session revocation and expiry.
+6. Only after successful live testing import real releases, set locked mode, and consider production cutover. Keep rollback and a D1 backup. Never post any new subscriber-only JSON to public GitHub or Blogger. Existing public records remain publicly retrievable from previous Git history: they cannot retrospectively be made private. Import the published index.json plus all component JSONs through Access Manager. Never upload local full backups, personal notes, private organizer information, or receipts.
+
+## Commands / review
+
+- `node --check src/worker.mjs`
+- `node tests/access.test.mjs`
+- Protected content routing: the existing calendar fetches `data/index.json` and the referenced relative part URLs, unchanged.
+- Local tests cover database triggers, access gating, auth, expiry, renewal, promo claims, session cap, revocation, mode, CSRF and import. These do not prove actual live deployment or every browser behavior. The access system needs an end-to-end test with actual Cloudflare Workers + D1 before paid use.
+- Inactive or expired sessions are retained for later renewal until revoked. A perpetual renewal code should be kept safe; administrators can rotate it. No recovery by name or email is possible.
+- Manual notifications of confirmed application openings are intentionally postponed.
