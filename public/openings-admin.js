@@ -15,6 +15,10 @@
  async function loadCatalog(){
   clearSelection();catalog=await request('/api/admin/openings/catalog?q='+encodeURIComponent($('oa-search').value.trim())+'&offset='+offset);
   $('oa-setup').hidden=catalog.enabled;$('oa-catalog').hidden=!catalog.enabled;
+  const health=$('oa-scheduler-status'),r=catalog.scheduler;
+  health.hidden=!catalog.enabled;
+  health.textContent=!r?'Ավտոմատ ստուգման գործարկումը դեռ չի գրանցվել։':'Վերջին ավտոմատ ստուգումը՝ '+new Date(r.finished_at).toLocaleString('hy-AM',{timeZone:'Asia/Yerevan'})+' · '+(r.status==='ok'?'Հաջող':'Ստուգման կարիք ունի')+' · Մշակված՝ '+r.checked+' · Հրապարակված՝ '+r.published+' · Խափանումներ՝ '+r.failed;
+
   if(!catalog.enabled){msg('Միացրեք կամ թարմացրեք մոդուլը՝ պահպանելով գործող տվյալները։');return}
   $('oa-program').replaceChildren(opt('','Ընտրեք հրապարակված ծրագիրը'),...catalog.programs.map(p=>opt(p.id,p.name+(p.oneoff?' · Մեկանգամյա':'')+' · '+p.id.slice(0,8))));
   $('oa-count').textContent=catalog.total?Math.min(offset+1,catalog.total)+'–'+Math.min(offset+catalog.programs.length,catalog.total)+' / '+catalog.total+' ծրագիր':'Ծրագրեր չեն գտնվել։';

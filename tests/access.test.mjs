@@ -8,11 +8,12 @@ sqlite.exec(readFileSync(new URL('../migrations/0002_public_demo.sql',import.met
 class Statement{
  constructor(sql,values=[]){this.sql=sql;this.values=values}
  bind(...values){return new Statement(this.sql,values)}
- async first(){return sqlite.prepare(this.sql).get(...this.values)||null}
- async all(){return {results:sqlite.prepare(this.sql).all(...this.values)}}
- async run(){const r=sqlite.prepare(this.sql).run(...this.values);return {meta:{changes:Number(r.changes)}}}
+ async first(){queryCalls++;return sqlite.prepare(this.sql).get(...this.values)||null}
+ async all(){queryCalls++;return {results:sqlite.prepare(this.sql).all(...this.values)}}
+ async run(){if(!inBatch)queryCalls++;const r=sqlite.prepare(this.sql).run(...this.values);return {meta:{changes:Number(r.changes)}}}
 }
-const DB={prepare:s=>new Statement(s),batch:async sts=>{sqlite.exec('BEGIN');try{const res=[];for(const st of sts)res.push(await st.run());sqlite.exec('COMMIT');return res}catch(e){sqlite.exec('ROLLBACK');throw e}}};
+let queryCalls=0,inBatch=false;
+const DB={prepare:s=>new Statement(s),batch:async sts=>{queryCalls++;sqlite.exec('BEGIN');inBatch=true;try{const res=[];for(const st of sts)res.push(await st.run());sqlite.exec('COMMIT');return res}catch(e){sqlite.exec('ROLLBACK');throw e}finally{inBatch=false}}};
 const env={DB,CODE_SECRET:'test-only-code-secret-32-characters-long',ADMIN_PASSWORD:'test-only-admin-password-not-real',ASSETS:{fetch:async r=>{const p=new URL(r.url).pathname;if(p==='/assets/yo-author.webp')return new Response(new Uint8Array([255,0,128,82]),{headers:{'Content-Type':'image/webp'}});return new Response(p==='/index.html'?'<html><body><nav id="nav"></nav><p>CALENDAR</p></body></html>':'TEST UI',{headers:{'Content-Type':'text/html'}})}}};
 const base='https://test.example',day=86400000;
 const call=async(path,body=null,c='',other={})=>{
@@ -37,13 +38,14 @@ assert.equal(picture.headers.get('Content-Type'),'image/webp');
 assert.deepEqual([...new Uint8Array(await picture.arrayBuffer())],[255,0,128,82]);
 
 assert.equal((await call('/api/admin/list')).status,401);
+assert.equal((await call('/api/admin/list',null,'yo_admin='+('a'.repeat(64)))).status,401);
 assert.equal((await call('/api/admin/create',{kind:'paid',days:30})).status,401);
 assert.equal((await call('/api/admin/login',{password:'wrong'})).status,401);
 assert.equal((await call('/api/admin/login',{password:env.ADMIN_PASSWORD},'',{Origin:'https://attacker.example'})).status,403);
-const login=await call('/api/admin/login',{password:env.ADMIN_PASSWORD});assert.equal(login.status,200);const adminCookie=login.cookie;
+const login=await call('/api/admin/login',{password:env.ADMIN_PASSWORD});assert.equal(login.status,200);assert.match(login.headers.get('Set-Cookie'),/Secure; HttpOnly; SameSite=Strict/);assert.equal(login.headers.get('Cache-Control'),'private, no-store');const adminCookie=login.cookie;
 const created=await admin('/api/admin/create',{kind:'paid',days:30,max_sessions:3});assert.equal(created.status,201);
 const {id,code}=created.data;assert.notEqual(sqlite.prepare('SELECT code_hash FROM subscriptions WHERE id=?').get(id).code_hash,code);
-let a=await call('/api/activate',{code});assert.equal(a.status,200);
+let a=await call('/api/activate',{code});assert.equal(a.status,200);assert.match(a.headers.get('Set-Cookie'),/Secure; HttpOnly; SameSite=Strict/);
 let b=await call('/api/activate',{code});let c=await call('/api/activate',{code});assert.equal(b.status,200);assert.equal(c.status,200);
 assert.notEqual(a.cookie,b.cookie);
 assert.equal((await call('/api/activate',{code})).status,409);
@@ -154,9 +156,10 @@ assert.equal((await admin(schedulePath,{...plan,opened_on:ymd(Date.now()-day)}))
 const scheduled=await admin(schedulePath,plan);assert.equal(scheduled.status,200);
 assert.equal((await admin(schedulePath,plan)).status,409);
 const planId=scheduled.data.id;
-const tick=async()=>{let task;await worker.scheduled({},env,{waitUntil:p=>task=p});await task};
+const tick=async()=>{const start=queryCalls;let task;await worker.scheduled({},env,{waitUntil:p=>task=p});await task;assert.ok(queryCalls-start<=50,'D1 invocation budget exceeded')};
 const before=(await call('/api/openings',null,a.cookie)).data.notifications.length;
 await tick();assert.equal((await call('/api/openings',null,a.cookie)).data.notifications.length,before);
+const heartbeat=(await admin('/api/admin/openings/catalog')).data.scheduler;assert.equal(heartbeat.status,'ok');assert.equal(heartbeat.checked,0);assert.ok(heartbeat.finished_at>0);assert.equal((await call('/api/admin/openings/catalog',null,a.cookie)).status,401);
 assert.equal((await admin(schedulePath,{...plan,id:planId,revision:1,opened_on:date})).status,200);
 assert.equal((await admin(schedulePath,{...plan,id:planId,revision:1})).status,409);
 // Set yesterday's date on earlier closed round so the planned call is a genuinely new round.
@@ -165,6 +168,7 @@ await tick();
 let plans=(await admin('/api/admin/openings/schedules')).data.entries;assert.equal(plans.find(x=>x.id===planId).state,'published');
 feed=await call('/api/openings',null,a.cookie);
 assert.equal(feed.data.notifications.length,before+1);
+assert.equal((await admin('/api/admin/openings/catalog')).data.scheduler.published,1);
 assert.equal(feed.data.statuses.find(x=>x.phase_id===phase.id&&x.cycle_year===year).details_url,plan.details_url);
 await tick();assert.equal((await call('/api/openings',null,a.cookie)).data.notifications.length,before+1);
 assert.equal((await call('/api/openings/archive',null,a.cookie)).data.total,2);
@@ -232,6 +236,16 @@ assert.equal((await admin('/api/admin/openings/publish',{...once,revision:2,new_
 assert.equal((await admin('/api/admin/openings/publish',{...once,cycle_year:year+1})).status,409);
 assert.equal((await admin(schedulePath,{...plan,program_id:one.id,phase_id:od.phases[0].id,opened_on:ymd(Date.now()+day)})).status,409);
 console.log('PASS — explicit one-time program type, separate archive, no annual rollover, optional empty link.');
+// Six missing source records: the cron processes at most five per invocation and records its result.
+const insertPlan=sqlite.prepare("INSERT INTO application_schedules(id,program_id,program_name,phase_id,phase_label,cycle_year,opened_on,deadline_on,details_url,notify,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)");
+for(let i=0;i<6;i++)insertPlan.run('budget-test-'+i,'removed-'+i,'Removed test','','Test',year,date,ext,'',0,Date.now(),Date.now());
+await tick();
+const firstRun=(await admin('/api/admin/openings/catalog')).data.scheduler;
+assert.equal(firstRun.checked,5);assert.equal(firstRun.reviewed,5);assert.equal(firstRun.failed,0);
+await tick();
+const secondRun=(await admin('/api/admin/openings/catalog')).data.scheduler;
+assert.equal(secondRun.checked,1);assert.equal(secondRun.reviewed,1);
+console.log('PASS — scheduler heartbeat, private admin health, bounded batches, session cookie security, and query budget.');
 assert.equal((await admin('/api/admin/logout',{})).status,200);
 assert.equal((await admin('/api/admin/list')).status,401);
 console.log('PASS — admin authentication, code creation, renewal, access gating, session cap/revocation, expiry/reactivation, promo limit, rotation, CSRF, import, mode and logout.');

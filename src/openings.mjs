@@ -227,25 +227,47 @@ async function cancelSchedule(env,b,h){
  const r=await run(env,`UPDATE application_schedules SET state='cancelled',revision=revision+1,updated_at=? WHERE id=? AND revision=? AND state='planned'`,Date.now(),b.id,b.revision);
  return r.meta?.changes?h.json({ok:true}):h.err('Պլանը արդեն փոփոխվել է կամ ավարտվել։',409);
 }
+async function lastSchedulerRun(env){
+ const r=await row(env,"SELECT value FROM settings WHERE key='opening_scheduler_last_run'");
+ if(!r)return null;
+ try{return JSON.parse(r.value)}catch{return null}
+}
 export async function runScheduledOpenings(env,h){
  if(!await ready(env))return;
- const date=today();
- // If the scheduler was unavailable throughout a completed round, never send a stale opening.
- await run(env,`UPDATE application_schedules SET state='missed',revision=revision+1,updated_at=?,note='deadline_passed' WHERE state='planned' AND deadline_on<>'' AND deadline_on<?`,Date.now(),date);
- // Persist expired confirmed rounds as archive history; leave the latest status available for manual extensions.
- await run(env,`UPDATE application_call_history SET archived_at=?,archive_reason='deadline_passed' WHERE archived_at IS NULL AND deadline_on<>'' AND deadline_on<?`,Date.now(),date);
- const due=await rows(env,`SELECT * FROM application_schedules WHERE state='planned' AND opened_on<=? ORDER BY opened_on,created_at LIMIT 8`,date);
- const catalog=due.length?await getCatalog(env):null;
- for(const plan of due){
-  try{
-   const manual=await row(env,'SELECT * FROM application_status WHERE program_id=? AND phase_id=? AND cycle_year=?',plan.program_id,plan.phase_id,plan.cycle_year);
-   const sameOrActive=manual&&manual.status!=='pending'&&((manual.status!=='closed'&&(!manual.deadline_on||manual.deadline_on>=date))||manual.opened_on&&manual.opened_on>=plan.opened_on||manual.updated_at>plan.created_at&&manual.deadline_on===plan.deadline_on);
-   const program=await fullProgram(env,plan.program_id,catalog);
-   const earlier=program?.period==='oneoff'&&await row(env,'SELECT 1 FROM application_call_history WHERE program_id=? LIMIT 1',plan.program_id);
-   if(sameOrActive||earlier){await run(env,`UPDATE application_schedules SET state='review',note='existing_status',revision=revision+1,updated_at=? WHERE id=? AND revision=? AND state='planned'`,Date.now(),plan.id,plan.revision);continue}
-   const result=await publish(env,{program_id:plan.program_id,phase_id:plan.phase_id,cycle_year:plan.cycle_year,status:'open',opened_on:plan.opened_on,deadline_on:plan.deadline_on,details_url:plan.details_url,notify:!!plan.notify,new_occurrence:true,revision:manual?.revision||0},h,{...plan,program});
-   if([400,404].includes(result.status))await run(env,`UPDATE application_schedules SET state='review',note='program_or_date',revision=revision+1,updated_at=? WHERE id=? AND revision=? AND state='planned'`,Date.now(),plan.id,plan.revision);
-  }catch(e){console.error('YO schedule failed',e?.name||'Error');}
+ const date=today(),report={finished_at:0,day:date,status:'ok',checked:0,published:0,reviewed:0,missed:0,failed:0,deferred:0};
+ try{
+  // If the scheduler was unavailable throughout a completed round, never send a stale opening.
+  const missed=await run(env,`UPDATE application_schedules SET state='missed',revision=revision+1,updated_at=?,note='deadline_passed' WHERE state='planned' AND deadline_on<>'' AND deadline_on<?`,Date.now(),date);
+  report.missed=missed.meta?.changes||0;
+  await run(env,`UPDATE application_call_history SET archived_at=?,archive_reason='deadline_passed' WHERE archived_at IS NULL AND deadline_on<>'' AND deadline_on<?`,Date.now(),date);
+  // A batch call counts as one D1 query. Keep enough headroom for one-time program checks and a large catalog on Workers Free.
+  const due=await rows(env,`SELECT * FROM application_schedules WHERE state='planned' AND opened_on<=? ORDER BY opened_on,created_at LIMIT 5`,date);
+  const catalog=due.length?await getCatalog(env):null;
+  for(const plan of due){
+   report.checked++;
+   try{
+    const manual=await row(env,'SELECT * FROM application_status WHERE program_id=? AND phase_id=? AND cycle_year=?',plan.program_id,plan.phase_id,plan.cycle_year);
+    const sameOrActive=manual&&manual.status!=='pending'&&((manual.status!=='closed'&&(!manual.deadline_on||manual.deadline_on>=date))||manual.opened_on&&manual.opened_on>=plan.opened_on||manual.updated_at>plan.created_at&&manual.deadline_on===plan.deadline_on);
+    const program=await fullProgram(env,plan.program_id,catalog);
+    const earlier=program?.period==='oneoff'&&await row(env,'SELECT 1 FROM application_call_history WHERE program_id=? LIMIT 1',plan.program_id);
+    if(sameOrActive||earlier||!program){
+     const result=await run(env,`UPDATE application_schedules SET state='review',note=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND state='planned'`,program?'existing_status':'program_or_date',Date.now(),plan.id,plan.revision);
+     report.reviewed+=result.meta?.changes||0;continue;
+    }
+    const result=await publish(env,{program_id:plan.program_id,phase_id:plan.phase_id,cycle_year:plan.cycle_year,status:'open',opened_on:plan.opened_on,deadline_on:plan.deadline_on,details_url:plan.details_url,notify:!!plan.notify,new_occurrence:true,revision:manual?.revision||0},h,{...plan,program});
+    if(result.ok)report.published++;
+    else if([400,404].includes(result.status)){
+     const review=await run(env,`UPDATE application_schedules SET state='review',note='program_or_date',revision=revision+1,updated_at=? WHERE id=? AND revision=? AND state='planned'`,Date.now(),plan.id,plan.revision);
+     report.reviewed+=review.meta?.changes||0;
+    }else if(result.status===409)report.deferred++;
+    else report.failed++;
+   }catch(e){report.failed++;console.error('YO schedule failed',e?.name||'Error');}
+  }
+  if(report.failed)report.status='partial';
+ }catch(e){report.failed++;report.status='error';throw e}
+ finally{
+  report.finished_at=Date.now();
+  await run(env,"INSERT INTO settings(key,value) VALUES ('opening_scheduler_last_run',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",JSON.stringify(report));
  }
 }
 async function archivePage(env,url,admin){
@@ -280,7 +302,7 @@ export async function handleOpenings(req,env,h){
  if(p.startsWith('/api/admin/openings')){
   if(!await isAdmin(req,env))return err('Մուտքն անհրաժեշտ է։',401);
   if(p==='/api/admin/openings/setup'&&method==='POST'){await setupOpenings(env);return json({ok:true})}
-  if(p==='/api/admin/openings/catalog'&&method==='GET')return json({enabled:await ready(env),...await catalogPage(env,url),year:YEAR()});
+  if(p==='/api/admin/openings/catalog'&&method==='GET')return json({enabled:await ready(env),...await catalogPage(env,url),year:YEAR(),scheduler:await lastSchedulerRun(env)});
   if(!await ready(env))return err('Նախ միացրեք հայտերի բացման մոդուլը։',409);
   if(p==='/api/admin/openings/schedules'&&method==='GET')return json(await schedulesPage(env,url));
   if(['/api/admin/openings/schedule','/api/admin/openings/schedule/cancel'].includes(p)&&method==='POST'){let b;try{b=await readBody(req)}catch{return err('Անվավեր հարցում։')}return p.endsWith('/cancel')?cancelSchedule(env,b,h):saveSchedule(env,b,h)}
