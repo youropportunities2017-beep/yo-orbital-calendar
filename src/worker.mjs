@@ -149,6 +149,22 @@ async function asset(env,path,req){
  if(path==='/index.html')content=content.replace('<nav id="nav"></nav>','<nav id="nav"></nav><div style="max-width:1120px;margin:10px auto;padding:0 12px;text-align:right"><a href="/access.html">🔑 Իմ հասանելիությունը</a></div>');
  return new Response(content,{status:200,headers:hs});
 }
+// Only the four already-public visual assets are served without a subscription.
+const publicImages=new Map([
+ ['/assets/yo-logo.svg','image/svg+xml'],
+ ['/assets/yo-author.webp','image/webp'],
+ ['/assets/yo-globe.svg','image/svg+xml'],
+ ['/assets/yo-plane.svg','image/svg+xml']
+]);
+async function publicImage(env,path,method,req){
+ const mime=publicImages.get(path);
+ const r=await env.ASSETS.fetch(new Request(new URL(path,req.url),{method}));
+ if(!r.ok)return err('Նկարը չի գտնվել։',404);
+ return new Response(method==='HEAD'?null:r.body,{status:r.status,headers:{
+  ...headers,'Content-Type':mime,'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  'Cache-Control':'public, max-age=3600'
+ }});
+}
 export default {async fetch(req,env){
  try{
   const u=new URL(req.url),p=u.pathname,method=req.method;
@@ -156,6 +172,7 @@ export default {async fetch(req,env){
   if(!['GET','HEAD','POST'].includes(method))return err('Չթույլատրված գործողություն։',405);
   if(method==='POST'&&(req.headers.get('Origin')!==u.origin||!p.startsWith('/api/')))return err('Չթույլատրված հարցում։',403);
   if(method==='GET'||method==='HEAD'){
+   if(publicImages.has(p))return publicImage(env,p,method,req);
    if(p==='/access.html'||p==='/admin.html')return asset(env,p,req);
    if(p==='/api/status')return status(req,env);
    if(p==='/api/admin/list'){
