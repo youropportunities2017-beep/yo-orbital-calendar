@@ -13,7 +13,7 @@ class Statement{
  async run(){const r=sqlite.prepare(this.sql).run(...this.values);return {meta:{changes:Number(r.changes)}}}
 }
 const DB={prepare:s=>new Statement(s),batch:async sts=>{sqlite.exec('BEGIN');try{const res=[];for(const st of sts)res.push(await st.run());sqlite.exec('COMMIT');return res}catch(e){sqlite.exec('ROLLBACK');throw e}}};
-const env={DB,CODE_SECRET:'test-only-code-secret-32-characters-long',ADMIN_PASSWORD:'test-only-admin-password-not-real',ASSETS:{fetch:async r=>{const p=new URL(r.url).pathname;return new Response(p==='/index.html'?'<html><nav id="nav"></nav><p>CALENDAR</p></html>':'TEST UI',{headers:{'Content-Type':'text/html'}})}}};
+const env={DB,CODE_SECRET:'test-only-code-secret-32-characters-long',ADMIN_PASSWORD:'test-only-admin-password-not-real',ASSETS:{fetch:async r=>{const p=new URL(r.url).pathname;if(p==='/assets/yo-author.webp')return new Response(new Uint8Array([255,0,128,82]),{headers:{'Content-Type':'image/webp'}});return new Response(p==='/index.html'?'<html><nav id="nav"></nav><p>CALENDAR</p></html>':'TEST UI',{headers:{'Content-Type':'text/html'}})}}};
 const base='https://test.example',day=86400000;
 const call=async(path,body=null,c='',other={})=>{
  const headers={Cookie:c,'User-Agent':'Mozilla/5.0 Chrome/123 Android','CF-Connecting-IP':'192.0.2.10',...other};
@@ -27,6 +27,15 @@ assert.equal((await call('/')).status,303);
 assert.equal((await call('/data/index.json')).status,403);
 assert.equal((await call('/data/releases/v-3bb0a788-d046-4685-9548-2be5952ba554/programs-001.json')).status,403);
 assert.equal((await call('/demo.html')).status,404);
+assert.equal((await call('/assets/yo-logo.svg')).status,200);
+assert.equal((await call('/assets/yo-globe.svg')).headers.get('Content-Type'),'image/svg+xml');
+assert.equal((await call('/assets/yo-plane.svg')).status,200);
+assert.equal((await call('/assets/private.json')).status,404);
+const picture=await worker.fetch(new Request(base+'/assets/yo-author.webp'),env);
+assert.equal(picture.status,200);
+assert.equal(picture.headers.get('Content-Type'),'image/webp');
+assert.deepEqual([...new Uint8Array(await picture.arrayBuffer())],[255,0,128,82]);
+
 assert.equal((await call('/api/admin/list')).status,401);
 assert.equal((await call('/api/admin/create',{kind:'paid',days:30})).status,401);
 assert.equal((await call('/api/admin/login',{password:'wrong'})).status,401);
