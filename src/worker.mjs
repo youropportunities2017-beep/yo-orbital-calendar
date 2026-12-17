@@ -1,4 +1,4 @@
-import {handleOpenings} from './openings.mjs';
+import {handleOpenings,runScheduledOpenings} from './openings.mjs';
 const DAY=86400000, COOKIE='yo_access', ADMIN='yo_admin';
 const enc=new TextEncoder();
 const now=()=>Date.now();
@@ -171,7 +171,9 @@ async function publicImage(env,path,method,req){
   'Cache-Control':'public, max-age=3600'
  }});
 }
-export default {async fetch(req,env){
+export default {async scheduled(controller,env,ctx){
+ if(env.DB)ctx.waitUntil(runScheduledOpenings(env,{json,err,sha,random}));
+},async fetch(req,env){
  try{
   const u=new URL(req.url),p=u.pathname,method=req.method;
   if(!env.DB||!env.CODE_SECRET||env.CODE_SECRET.length<32||!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<16)return err('Փորձնական համակարգը դեռ կարգավորված չէ։',503);

@@ -22,18 +22,21 @@
  `;document.head.append(style);
  function el(tag,t,cls){const n=document.createElement(tag);if(t!==undefined)n.textContent=t;if(cls)n.className=cls;return n}
  const root=el('section');root.id='yo-openings-ui';root.hidden=true;
- const panel=el('div',undefined,'panel'),tools=el('div',undefined,'yo-opening-grid'),openBtn=el('button','🟢 Հայտերը բաց են'),newsBtn=el('button','🔔 Ծանուցումներ'),refreshBtn=el('button','Թարմացնել');
- [openBtn,newsBtn,refreshBtn].forEach(b=>{b.type='button';tools.append(b)});
+ const panel=el('div',undefined,'panel'),tools=el('div',undefined,'yo-opening-grid'),openBtn=el('button','🟢 Հայտերը բաց են'),newsBtn=el('button','🔔 Ծանուցումներ'),archiveBtn=el('button','📁 Հայտափուլերի արխիվ'),oneoffBtn=el('button','Մեկանգամյա ծրագրեր'),refreshBtn=el('button','Թարմացնել');
+ [openBtn,newsBtn,oneoffBtn,archiveBtn,refreshBtn].forEach(b=>{b.type='button';tools.append(b)});
  const statusMsg=el('small','');statusMsg.setAttribute('role','status');
- const openPanel=el('div'),newsPanel=el('div');openPanel.hidden=newsPanel.hidden=true;
- panel.append(tools,statusMsg,openPanel,newsPanel);root.append(panel);app.before(root);
+ const openPanel=el('div'),newsPanel=el('div'),archivePanel=el('div'),oneoffPanel=el('div');
+ const panels={open:openPanel,news:newsPanel,archive:archivePanel,oneoff:oneoffPanel},buttons={open:openBtn,news:newsBtn,archive:archiveBtn,oneoff:oneoffBtn};
+ Object.values(panels).forEach(p=>p.hidden=true);
+ panel.append(tools,statusMsg,openPanel,newsPanel,oneoffPanel,archivePanel);root.append(panel);app.before(root);
  function select(kind){
-  const active=kind==='open'?!openPanel.hidden:!newsPanel.hidden;
-  openPanel.hidden=kind!=='open'||active;newsPanel.hidden=kind!=='news'||active;
-  openBtn.setAttribute('aria-expanded',String(!openPanel.hidden));newsBtn.setAttribute('aria-expanded',String(!newsPanel.hidden));
+  const active=!panels[kind].hidden;
+  for(const [k,p] of Object.entries(panels)){p.hidden=k!==kind||active;buttons[k].setAttribute('aria-expanded',String(!p.hidden))}
+  if(!active&&kind==='archive')loadArchive(archivePanel,'annual');
+  if(!active&&kind==='oneoff')renderOneoff();
  }
- openBtn.onclick=()=>select('open');newsBtn.onclick=()=>select('news');refreshBtn.onclick=()=>refresh();
- openBtn.setAttribute('aria-expanded','false');newsBtn.setAttribute('aria-expanded','false');
+ for(const [kind,b] of Object.entries(buttons)){b.onclick=()=>select(kind);b.setAttribute('aria-expanded','false')}
+ refreshBtn.onclick=()=>refresh();
  function internalLink(id){const a=el('a','Բացել ծրագրի քարտը ↗');a.href='/?program='+encodeURIComponent(id)+'#'+encodeURIComponent(JSON.stringify({program:id}));return a}
  function externalLink(url,label){
   if(!url)return null;
@@ -44,7 +47,33 @@
  function formatPhase(s){return s.phase_label+' · '+s.cycle_year}
  function dates(s){return [s.opened_on?'Մեկնարկ՝ '+formatDate(s.opened_on):'',s.deadline_on?'Վերջնաժամկետ՝ '+formatDate(s.deadline_on):''].filter(Boolean).join(' · ')}
  function addLinks(node,s,includeProgram){
-  for(const a of [includeProgram?internalLink(s.program_id):null,externalLink(s.details_url,'Թարմացված մանրամասներ ↗'),s.is_open?externalLink(s.apply_url,'Դիմել ↗'):null])if(a)node.append(a);
+  for(const a of [includeProgram?internalLink(s.program_id):null,externalLink(s.details_url,'Այս հայտափուլի մանրամասների հղումը ↗')])if(a)node.append(a);
+ }
+ const archiveReasons={closed:'Փակված',deadline_passed:'Վերջնաժամկետն անցել է',superseded:'Հաջորդ հայտափուլ',reset_pending:'Հայտափուլը փակվել է'};
+ function loadArchive(parent,kind){
+  const title=el('h3',kind==='oneoff'?'Մեկանգամյա ծրագրերի արխիվ':'Հայտափուլերի արխիվ'),search=el('input'),list=el('div',undefined,'yo-opening-list'),bar=el('div',undefined,'yo-opening-grid'),prev=el('button','Նախորդ'),next=el('button','Հաջորդ'),info=el('small');
+  search.type='search';search.placeholder='Որոնել ծրագիր կամ տարի';search.setAttribute('aria-label','Որոնել արխիվում');const go=el('button','Որոնել');go.type=prev.type=next.type='button';bar.append(search,go);parent.replaceChildren(title,bar,list,prev,info,next);
+  let offset=0,serial=0;
+  async function page(){
+   const id=++serial;list.replaceChildren(el('p','Բեռնվում է…'));prev.disabled=next.disabled=true;
+   try{
+    const r=await fetch('/api/openings/archive?kind='+kind+'&q='+encodeURIComponent(search.value.trim())+'&offset='+offset,{credentials:'same-origin',cache:'no-store'});
+    if(!r.ok)throw Error('Արխիվը չհաջողվեց բացել։');const d=await r.json();if(id!==serial)return;list.replaceChildren();
+    for(const x of d.entries){const n=el('div',undefined,'yo-opening-entry');n.dataset.open='false';n.append(el('h4',x.name),el('strong','Արխիվացված · '+(archiveReasons[x.archive_reason]||'Ավարտված')),el('p',formatPhase(x)));if(dates(x))n.append(el('p',dates(x)));addLinks(n,x,true);list.append(n)}
+    if(!d.entries.length)list.append(el('p','Արխիվում գրառումներ չկան։'));
+    prev.disabled=offset===0;next.disabled=!d.next;info.textContent=d.total?' '+(offset+1)+'–'+(offset+d.entries.length)+' / '+d.total+' ':' 0 ';
+   }catch(e){if(id===serial)list.replaceChildren(el('p',e.message))}
+  }
+  go.onclick=()=>{offset=0;page()};search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();offset=0;page()}};prev.onclick=()=>{offset=Math.max(0,offset-40);page()};next.onclick=()=>{offset+=40;page()};page();
+ }
+ function renderOneoff(){
+  const list=el('div',undefined,'yo-opening-list'),archive=el('div'),toggle=el('button','Մեկանգամյա ծրագրերի արխիվ');
+  toggle.type='button';archive.hidden=true;toggle.onclick=()=>{archive.hidden=!archive.hidden;if(!archive.hidden)loadArchive(archive,'oneoff')};
+  const active=effectiveStatuses(state?.statuses||[]).filter(x=>x.oneoff&&x.is_open);
+  oneoffPanel.replaceChildren(el('h3','Մեկանգամյա ծրագրեր · բաց հայտեր'),list,toggle,archive);
+  for(const x of [...active].sort((a,b)=>(a.deadline_on||'9999').localeCompare(b.deadline_on||'9999')))list.append(statusCard(x,true));
+  oneoffPanel.dataset.signature=JSON.stringify(active);
+  if(!active.length)list.append(el('p','Բաց մեկանգամյա ծրագրեր դեռ չկան։'));
  }
  function effectiveStatuses(list){
   // Keep one relevant year's latest manual status per phase. Future pending years do not eclipse this year's result.
@@ -83,10 +112,10 @@
   root.hidden=false;updates=new Map();
   const effective=effectiveStatuses(state.statuses||[]);
   for(const s of effective){if(!updates.has(s.program_id))updates.set(s.program_id,[]);updates.get(s.program_id).push(s)}
-  const open=effective.filter(s=>s.is_open),programCount=new Set(open.map(s=>s.program_id)).size;
+  const open=effective.filter(s=>s.is_open&&!s.oneoff),programCount=new Set(open.map(s=>s.program_id)).size;
   openBtn.textContent='🟢 Հայտերը բաց են · '+programCount;newsBtn.textContent='🔔 Ծանուցումներ'+(state.unread?' · '+state.unread:'');
   newsBtn.hidden=!state.can_notify;if(newsBtn.hidden)newsPanel.hidden=true;
-  openPanel.replaceChildren(el('h3','Հաստատված բաց հայտեր'),el('p','Ցանկը թարմացվում է միայն ադմինի հաստատումից հետո։ Մեկ ծրագրի անկախ փուլերը կարող են տարբեր կարգավիճակ ունենալ։','muted'));
+  openPanel.replaceChildren(el('h3','Հաստատված բաց հայտեր'),el('p','Ցանկը ներառում է հաստատված և նախապես պլանավորված բաց հայտերը։','muted'));
   const list=el('div',undefined,'yo-opening-list');
   open.sort((a,b)=>(a.deadline_on||'9999').localeCompare(b.deadline_on||'9999')||a.name.localeCompare(b.name,'hy')).forEach(s=>list.append(statusCard(s,true)));
   if(!open.length)list.append(el('p','Հաստատված բաց հայտեր դեռ չկան։'));
@@ -105,6 +134,7 @@
    if(!state.notifications?.length)items.append(el('p','Ծանուցումներ դեռ չկան։'));
    newsPanel.append(items);
   }
+  oneoffBtn.textContent='Մեկանգամյա ծրագրեր · '+new Set(effective.filter(x=>x.oneoff&&x.is_open).map(x=>x.program_id)).size; if(!oneoffPanel.hidden&&oneoffPanel.dataset.signature!==JSON.stringify(effective.filter(x=>x.oneoff&&x.is_open)))renderOneoff();
   statusMsg.textContent='Թարմացվում է օրացույցը բացելիս և յուրաքանչյուր 5 րոպեն մեկ։';decorate();
  }
  async function refresh(){

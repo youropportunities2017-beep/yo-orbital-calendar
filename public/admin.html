@@ -1,7 +1,7 @@
-<!doctype html><html lang="hy"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YO Access Manager 1.1 Alpha</title>
+<!doctype html><html lang="hy"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YO Access Manager 1.2 Alpha</title>
 <style>
 :root{font:15px/1.5 system-ui,-apple-system,"Noto Sans Armenian",sans-serif;color:#182b43;background:#edf3fa}*{box-sizing:border-box}body{margin:0}header{background:#173d75;color:#fff;display:flex;align-items:center;gap:14px;padding:20px}header strong{font-size:19px}header b{background:#fff;color:#173d75;border-radius:12px;padding:8px}main{max-width:940px;margin:20px auto;padding:0 14px}.card{background:#fff;border:1px solid #dce5ef;border-radius:15px;padding:16px;margin:10px 0}h1,h2,h3,p{margin:0 0 12px}h1{font-size:22px}h2{font-size:18px}label{display:block;font-weight:650;margin:9px 0 4px}input,select,button{font:inherit;border:1px solid #c6d4e5;border-radius:9px;padding:10px;background:white;color:#173d75;max-width:100%}input,select{width:100%;color:#152b40}button{font-weight:650;cursor:pointer}button.primary{background:#2459a6;border-color:#2459a6;color:white}button.danger{color:#a43434}button:disabled{opacity:.5}button.small{padding:6px 9px;font-size:13px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.item{border:1px solid #e0e8f1;border-radius:12px;padding:12px;margin-top:9px}.item strong,.item code{overflow-wrap:anywhere}.meta{font-size:13px;color:#617389}.pill{background:#eaf2fc;color:#2459a6;border-radius:12px;padding:3px 8px;font-weight:650;display:inline-block}.green{color:#08764d}.red{color:#a43434}code{display:block;background:#f0f5ff;padding:10px;border-radius:8px;overflow-wrap:anywhere}a{color:#2459a6}.notice{position:sticky;bottom:10px;background:#e5f3e9;border:1px solid #b5dfc6;color:#075f39;padding:12px;border-radius:10px;margin:12px 0;box-shadow:0 5px 20px #0002}.notice.error{background:#fff0f0;color:#a43434;border-color:#f0bcbc}[hidden]{display:none!important}.muted{color:#617389;font-size:13px}details summary{cursor:pointer;font-weight:650}.spread{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}form{margin:0}</style></head><body>
-<header><b>YO</b><strong>Access Manager · 1.1 Alpha</strong></header><main>
+<header><b>YO</b><strong>Access Manager · 1.2 Alpha</strong></header><main>
 <section class="card" id="login"><h1>Ադմինիստրատորի մուտք</h1><form id="loginForm"><label for="password">Գաղտնաբառ</label><input id="password" type="password" autocomplete="current-password" required><button class="primary" style="margin-top:10px">Մուտք</button></form></section>
 <div id="dashboard" hidden>
 <section class="card"><div class="spread"><h1>Հասանելիության կառավարում</h1><button id="logout">Ելք</button></div><div class="grid"><div><label for="mode">Օրացույցի ռեժիմ</label><select id="mode"><option value="locked">Կոդով հասանելիություն</option><option value="free">Անվճար հասանելիություն</option><option value="maintenance">Տեխնիկական սպասարկում</option></select></div><div><label>Օրացույց</label><a href="/" target="_blank" rel="noopener">Բացել օրացույցը</a></div></div></section>
@@ -11,11 +11,13 @@
 <section class="card"><h2>Հանրային պրոմո կոդ</h2><form id="promoForm"><div class="grid"><div><label for="promoCode">Պրոմո կոդ</label><input id="promoCode" placeholder="YO2027" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9-]{3,79}"></div><div><label for="promoDays">Հասանելիության օրեր</label><input id="promoDays" type="number" min="1" max="3650" value="7" required></div><div><label for="promoMax">Ակտիվացումների առավելագույն թիվ</label><input id="promoMax" type="number" min="1" max="100000" value="50" required></div><div><label for="promoEnd">Վերջին ակտիվացման օր (ըստ ցանկության)</label><input id="promoEnd" type="date"></div></div><button class="primary" style="margin-top:12px">Ստեղծել պրոմո կոդ</button></form><div id="promos"></div></section>
 <section class="card" id="openings-admin">
 <h2>🔔 Հայտերի իրական մեկնարկի կառավարում</h2>
-<p class="muted">Հաստատեք իրական կարգավիճակը ձեռքով։ Սպասվող ամիսներից ինքնաշխատ ծանուցումներ չեն ստեղծվում։</p>
+<p class="muted">Հաստատեք հայտերի կարգավիճակը կամ պլանավորեք պաշտոնապես հայտնի մեկնարկը։</p>
 <button type="button" id="oa-open">Բացել ծրագրերի ցանկը</button>
 <p id="oa-message" role="status" aria-live="polite" class="muted"></p>
-<div id="oa-setup" hidden><button type="button" id="oa-init" class="primary">Միացնել մոդուլը</button></div>
+<div id="oa-setup" hidden><button type="button" id="oa-init" class="primary">Միացնել / թարմացնել մոդուլը</button></div>
 <div id="oa-catalog" hidden>
+<div class="actions"><button type="button" id="oa-plans-btn">Պլանավորված հայտափուլեր</button><button type="button" id="oa-archive-btn">Հայտափուլերի արխիվ</button></div>
+<div id="oa-records" hidden><h3 id="oa-records-title"></h3><form id="oa-records-query" class="grid"><input id="oa-records-search" type="search" placeholder="Որոնել անվանումով կամ տարով" maxlength="120"><button>Որոնել</button></form><div id="oa-records-list"></div><div class="actions"><button type="button" id="oa-records-prev">Նախորդ</button><span id="oa-records-count"></span><button type="button" id="oa-records-next">Հաջորդ</button></div></div>
 <form id="oa-query" class="grid"><input id="oa-search" type="search" aria-label="Որոնել ծրագիր" placeholder="Ծրագրի անվանումը" maxlength="120"><button>Որոնել</button></form>
 <label for="oa-program">Ծրագիր</label><select id="oa-program"></select>
 <div class="actions"><button type="button" id="oa-prev">Նախորդ</button><span id="oa-count"></span><button type="button" id="oa-next">Հաջորդ</button></div>
@@ -24,12 +26,13 @@
 <h3 id="oa-name"></h3><p id="oa-prior" class="muted"></p>
 <div class="grid"><div><label for="oa-phase">Հայտերի փուլը</label><select id="oa-phase"></select></div><div><label for="oa-year">Փուլի տարի</label><input id="oa-year" type="number" required></div></div>
 <label for="oa-status">Հաստատված կարգավիճակ</label>
-<select id="oa-status"><option value="pending">Սպասվում է</option><option value="open">Հայտերը բաց են</option><option value="extended">Վերջնաժամկետը երկարաձգվել է</option><option value="closed">Հայտերի ընդունումն ավարտված է</option></select>
+<select id="oa-status"><option value="planned">Պլանավորել ավտոմատ մեկնարկը</option><option value="pending">Սպասվում է</option><option value="open">Հայտերը բաց են</option><option value="extended">Վերջնաժամկետը երկարաձգվել է</option><option value="closed">Հայտերի ընդունումն ավարտված է</option></select>
 <div class="grid"><div><label for="oa-opened">Իրական մեկնարկի օր (ըստ առկայության)</label><input id="oa-opened" type="date"></div><div><label for="oa-deadline">Պաշտոնական վերջնաժամկետ (ըստ առկայության)</label><input id="oa-deadline" type="date"></div></div>
-<label for="oa-details">Թարմացված մանրամասների հղում</label><input id="oa-details" type="url" maxlength="2000">
-<label for="oa-apply">Թարմացված դիմելու հղում</label><input id="oa-apply" type="url" maxlength="2000">
+<label for="oa-details">Այս հայտափուլի մանրամասների հղումը</label><input id="oa-details" type="url" maxlength="2000" placeholder="YO-ի հրապարակում կամ պաշտոնական հայտարարություն">
+<p id="oa-plan-confirm" hidden><label style="display:flex;gap:8px;align-items:center"><input id="oa-confirmed" type="checkbox" style="width:auto"> Հաստատում եմ, որ մեկնարկի օրը պաշտոնապես հայտնի է</label></p>
+<p id="oa-new-line"><label style="display:flex;gap:8px;align-items:center"><input id="oa-new" type="checkbox" style="width:auto"> Նոր հայտափուլ (նախորդը պահպանվում է արխիվում)</label></p>
 <p><label style="display:flex;gap:8px;align-items:center"><input id="oa-notify" type="checkbox" style="width:auto" disabled> Ծանուցել ակտիվ բաժանորդներին</label></p>
-<button class="primary" type="submit">Հաստատել և պահպանել</button>
+<button class="primary" type="submit" id="oa-save">Հաստատել և պահպանել</button>
 </form>
 </section>
 <section class="card"><details><summary>Օրացույցի պաշտպանված բազայի ներմուծում</summary><p class="muted">Ընտրեք տեղական օրացույցի հրապարակվող index.json և բոլոր մասերի JSON ֆայլերը։ Նոր բազան ամբողջությամբ կփոխարինի գործող բազային։ Մի վերբեռնեք անձնական տվյալներ կամ ադմինի պահուստային բազան։</p><input type="file" id="dataFiles" accept=".json,application/json" multiple><div class="actions"><button id="import">Ներմուծել և հրապարակել</button></div></details></section>
