@@ -1,4 +1,4 @@
-# YO Orbital Calendar — Access Edition 1.0 Alpha
+# YO Orbital Calendar — Access Edition 1.1 Alpha
 
 **Status:** isolated test branch. No payment processing, user registration, or external notification system. Do not merge or connect the existing production Worker until the access preview passes live tests.
 
@@ -26,7 +26,16 @@
 - Protected content routing: the existing calendar fetches `data/index.json` and the referenced relative part URLs, unchanged.
 - Local tests cover database triggers, access gating, auth, expiry, renewal, promo claims, session cap, revocation, mode, CSRF and import. These do not prove actual live deployment or every browser behavior. The access system needs an end-to-end test with actual Cloudflare Workers + D1 before paid use.
 - Inactive or expired sessions are retained for later renewal until revoked. A perpetual renewal code should be kept safe; administrators can rotate it. No recovery by name or email is possible.
-- Manual notifications of confirmed application openings are intentionally postponed.
+## Confirmed application openings (1.1 Alpha)
+
+- This extension is confined to the Access Edition. The free main branch and existing published calendar file format are unchanged.
+- Apply `0003_application_openings.sql` in the existing preview D1 database, or sign in to Access Manager → **Հայտերի իրական մեկնարկի կառավարում → Բացել ծրագրերի ցանկը → Միացնել մոդուլը** once. Both setup routes are idempotent and create only new tables. No new Worker, storage binding, secrets, or paid service is needed. Until setup, the old calendar remains available without the new panel.
+- Search the published program, choose its existing round (or recurring month) and year, set the confirmed status, optional official opening/deadline dates, and optional updated URLs. Saving is separate from notification; explicitly tick the notification checkbox and confirm to publish an in-app event. A pending round never triggers a notification. Estimated months do not trigger anything automatically.
+- Each program retains its original calendar record and stable program ID. Statuses are independent by program, round and year and survive data imports. A deleted program's statuses and notices are suppressed while it is absent from the current published catalog. If changing round IDs during a later import, review existing statuses.
+- The panel shows confirmed open programs (unique program count), current phase labels on program cards, and a notification center for active subscriptions only (admins can preview); free-mode visitors can see confirmed status but not subscriber notices. Read progress is stored per subscription and shared across sessions. No email, phone, push service, or payment details are collected or sent.
+- Actual past deadlines are marked as passed and removed from the open list without automatically sending notices. The last 50 notices from 90 days are shown; the unread count covers visible-program notices in that window. Identical notifications for the same phase/year and confirmed state are deduplicated. An explicitly changed date or link can be published again.
+- Test before live rollout: `node tests/access.test.mjs`; the test uses SQLite/D1 adapter and sample data, not live subscriptions. Then apply setup and use an isolated test record/account before using real notifications. Do not publish a test notice to actual subscribers.
+
 
 ### Preview setup checkpoint
 

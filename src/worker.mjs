@@ -1,3 +1,4 @@
+import {handleOpenings} from './openings.mjs';
 const DAY=86400000, COOKIE='yo_access', ADMIN='yo_admin';
 const enc=new TextEncoder();
 const now=()=>Date.now();
@@ -147,6 +148,11 @@ async function asset(env,path,req){
  const hs=new Headers(response.headers);for(const [k,v] of Object.entries(headers))hs.set(k,v);
  let content=await response.text();
  if(path==='/index.html')content=content.replace('<nav id="nav"></nav>','<nav id="nav"></nav><div style="max-width:1120px;margin:10px auto;padding:0 12px;text-align:right"><a href="/access.html">🔑 Իմ հասանելիությունը</a></div>');
+ if(path==='/index.html'){
+  content=content.replace('</body>','<script src="/openings.js" defer></script></body>');
+  hs.delete('Content-Length');hs.delete('ETag');
+ }
+ if(path==='/openings.js'||path==='/openings-admin.js')hs.set('Content-Type','application/javascript; charset=utf-8');
  return new Response(content,{status:200,headers:hs});
 }
 // Only the four already-public visual assets are served without a subscription.
@@ -171,9 +177,17 @@ export default {async fetch(req,env){
   if(!env.DB||!env.CODE_SECRET||env.CODE_SECRET.length<32||!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<16)return err('Փորձնական համակարգը դեռ կարգավորված չէ։',503);
   if(!['GET','HEAD','POST'].includes(method))return err('Չթույլատրված գործողություն։',405);
   if(method==='POST'&&(req.headers.get('Origin')!==u.origin||!p.startsWith('/api/')))return err('Չթույլատրված հարցում։',403);
+  const openingResponse=await handleOpenings(req,env,{json,err,isAdmin,current,active,mode,readBody,sha,random});
+  if(openingResponse)return openingResponse;
   if(method==='GET'||method==='HEAD'){
    if(publicImages.has(p))return publicImage(env,p,method,req);
    if(p==='/access.html'||p==='/admin.html')return asset(env,p,req);
+   if(p==='/openings-admin.js')return asset(env,p,req);
+   if(p==='/openings.js'){
+    const m=await mode(env);
+    if(!(await isAdmin(req,env)||m==='free'||m==='locked'&&active(await current(req,env))))return err('Հասանելիությունը փակ է։',403);
+    return asset(env,p,req);
+   }
    if(p==='/api/status')return status(req,env);
    if(p==='/api/admin/list'){
     if(!await isAdmin(req,env))return err('Մուտքն անհրաժեշտ է։',401);
