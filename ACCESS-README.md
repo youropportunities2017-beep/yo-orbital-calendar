@@ -27,3 +27,7 @@
 - Local tests cover database triggers, access gating, auth, expiry, renewal, promo claims, session cap, revocation, mode, CSRF and import. These do not prove actual live deployment or every browser behavior. The access system needs an end-to-end test with actual Cloudflare Workers + D1 before paid use.
 - Inactive or expired sessions are retained for later renewal until revoked. A perpetual renewal code should be kept safe; administrators can rotate it. No recovery by name or email is possible.
 - Manual notifications of confirmed application openings are intentionally postponed.
+
+### Preview setup checkpoint
+
+The preview D1 database ID is now configured in Wrangler. The schema tables and both limit triggers were created manually via the D1 dashboard, so do not reapply the initial migration to that same database. Demo data can be imported from the calendar's current public release through the admin import tool after the Worker is configured. Runtime secrets must still be set in the Worker settings. The production calendar is not affected.
